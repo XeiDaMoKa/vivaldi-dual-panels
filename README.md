@@ -1,6 +1,6 @@
 # Vivaldi Dual Panels
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-Install_ZIP-673ab7?style=for-the-badge)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases/latest/download/Vivaldi-Dual-Panels-Windows.zip)
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-Install_ZIP-673ab7?style=for-the-badge)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/raw/refs/heads/Xei/Vivaldi-Dual-Panels-Windows.zip)
 
 A Vivaldi mod for keeping the built-in panels on one side and extension buttons visible on the other. Tested on **Windows with Vivaldi 8.3.4191.57**.
 
