@@ -1,35 +1,15 @@
 # Vivaldi Dual Panels
 
-**[Download installer (.ps1)](Install-Vivaldi-Dual-Panels.ps1)**
-
-A Vivaldi mod for keeping the built-in panels on one side and extension buttons visible on the other. Tested on **Windows with Vivaldi 8.3.4191.57**.
+Use the left and right sidebars at the same time , tested on Windows 11 with Vivaldi 8.3.4191.57 , testing focused on extensions in the second sidebar , other panel settings haven’t been tested
 
 ## Install
 
-1. Open the installer link above and click **Download raw file** on GitHub (the download icon). Then fully quit Vivaldi.
-2. Right-click **Install-Vivaldi-Dual-Panels.ps1** and choose **Run with PowerShell**. If you don’t see it, try **Show more options**.
-3. Enter **I**. Reopen Vivaldi and enable **Both** under **Settings → Panel → Panel Position**.
-4. Click **+** on the side you want to use. Check **Extensions** under **Available panels** to place Vivaldi’s extension group there.
+1. Click on direct download: **[Download .ps1](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases/latest/download/Install-Vivaldi-Dual-Panels.ps1)** or **[View source](Install-Vivaldi-Dual-Panels.ps1)** and click on the download icon
+2. Fully quit Vivaldi , right-click the downloaded file and choose **Run with PowerShell** , if you don’t see it , click **Show more options** first
+3. If the PowerShell window closes , right-click the downloaded file and open **Properties** , tick **Unblock** at the bottom , click **Apply** and run the file again
+4. Type **I** and press **Enter** , once the script confirms the install , reopen Vivaldi and enable **Both** under **Settings → Panel → Panel Position**
 
-## What it adds
+## Remove or reapply
 
-- **Both** adds a second rail that starts with **+**. Use **Left Side** or **Right Side** to place the original rail.
-- Vivaldi’s sidebar editor labels both sides. Use the existing drag handles to move things across the divider. Each side can have its own separators and spacers.
-- The second panel resizes from its inner edge. Both rails accept buttons from **Customize Toolbar**.
-- **Manage Extensions** in the second rail’s extension group opens the manager in that panel.
-
-## Updates and restore
-
-A browser update replaces the patched UI. Run the same script and choose **I** to try reapplying it. The script reports skipped optional hooks and stops before writing if it can’t apply a required hook. To restore Vivaldi’s original UI file, fully quit Vivaldi and choose **R**.
-
-The installer runs locally in Windows PowerShell. Its file operations and patch rules are plain text. [Read the installer source](Install-Vivaldi-Dual-Panels.ps1)
-
-Testing focused on keeping the extension buttons visible on their own rail, along with the install and restore flow. Other Vivaldi settings and combinations are untested.
-
-## Build from source
-
-With the original bundle from the tested Vivaldi release, run this from the repository root.
-
-```powershell
-node .\src\patch.mjs "<path to original bundle.js>" .\bundle.patched.js ".\Install-Vivaldi-Dual-Panels.ps1"
-```
+- **Remove:** Quit Vivaldi , run the same script and choose **R** to restore the original UI
+- **After a Vivaldi update:** If the second sidebar disappears , quit Vivaldi and run the script with **I** again , if it says the new build isn’t compatible , leave it unpatched and I’ll try to update it here as soon as I can
