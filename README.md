@@ -1,13 +1,13 @@
 # Vivaldi Dual Panels
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-Install_ZIP-673ab7?style=for-the-badge)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/raw/refs/heads/Xei/Vivaldi-Dual-Panels-Windows.zip)
+**[Download installer (.ps1)](Install-Vivaldi-Dual-Panels.ps1)**
 
 A Vivaldi mod for keeping the built-in panels on one side and extension buttons visible on the other. Tested on **Windows with Vivaldi 8.3.4191.57**.
 
 ## Install
 
-1. Download and extract the ZIP, then fully quit Vivaldi.
-2. Right-click **Install Vivaldi Dual Panels.ps1** and choose **Run with PowerShell**. If you don’t see it, try **Show more options**.
+1. Open the installer link above and click **Download raw file** on GitHub (the download icon). Then fully quit Vivaldi.
+2. Right-click **Install-Vivaldi-Dual-Panels.ps1** and choose **Run with PowerShell**. If you don’t see it, try **Show more options**.
 3. Enter **I**. Reopen Vivaldi and enable **Both** under **Settings → Panel → Panel Position**.
 4. Click **+** on the side you want to use. Check **Extensions** under **Available panels** to place Vivaldi’s extension group there.
 
@@ -31,5 +31,5 @@ Testing focused on keeping the extension buttons visible on their own rail, alon
 With the original bundle from the tested Vivaldi release, run this from the repository root.
 
 ```powershell
-node .\src\patch.mjs "<path to original bundle.js>" .\bundle.patched.js ".\Install Vivaldi Dual Panels.ps1"
+node .\src\patch.mjs "<path to original bundle.js>" .\bundle.patched.js ".\Install-Vivaldi-Dual-Panels.ps1"
 ```
