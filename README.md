@@ -7,7 +7,7 @@ Use the left and right sidebars at the same time , tested on Windows 11 with Viv
 
 ## 🐾 Step by Step
 
-1. Click [![Direct download](https://img.shields.io/badge/Direct%20download-660099?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases/latest/download/Install-Vivaldi-Dual-Panels.ps1) , or go to [![Releases](https://img.shields.io/badge/Releases-330066?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases) and download the `.ps1` under **Assets** , or open [![View source](https://img.shields.io/badge/View%20source-330066?style=flat)](Install-Vivaldi-Dual-Panels.ps1) and click the download icon
+1. Click [![Direct download](https://img.shields.io/badge/Direct%20download-660099?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases/latest/download/Install-Vivaldi-Dual-Panels.ps1) , or go to [![Releases](https://img.shields.io/badge/Releases-006600?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases) and download the `.ps1` under **Assets** , or open [![View source](https://img.shields.io/badge/View%20source-003366?style=flat)](Install-Vivaldi-Dual-Panels.ps1) and click the download icon
 2. Fully quit Vivaldi , right-click the downloaded file and choose **Run with PowerShell** , if you don’t see it , click **Show more options** first
 3. If the PowerShell window closes , right-click the downloaded file and open **Properties** , tick **Unblock** at the bottom , click **Apply** and run the file again
 4. Type **I** and press **Enter** , once the script confirms the install , reopen Vivaldi and enable **Both** under **Settings → Panel → Panel Position**
