@@ -1,0 +1,13 @@
+.xeida-second-host:not(:empty) {
+  flex: 0 1 auto;
+  min-inline-size: 37px;
+}
+
+#main > .inner:has(> .xeida-second-host:not(:empty)) > #webview-container {
+  min-inline-size: 0;
+}
+
+.xeida-second-dock > .xeida-second-body {
+  flex: 0 1 min(var(--xeida-panel-width), 60vw);
+  inline-size: auto;
+}

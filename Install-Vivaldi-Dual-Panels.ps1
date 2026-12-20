@@ -16,6 +16,8 @@ $interactive = !$Action
 $encoding = [Text.UTF8Encoding]::new($false, $true)
 $testedOriginalHash = '16769aa2c79fcf2c11a4dee383c1cb1fcbaaec48c445ac37468f48476f71864c'
 $legacyInstall = '128F0BB5D8ABE370AAB7822F672B5246DDE79E970B69213FC9F3504874CC6A60'
+$panelsMarker = 'xeida.native-split-panels.v3'
+$extensionsMarker = '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */'
 $comparison = [StringComparison]::Ordinal
 
 function Get-TextHash([string]$Value) {
@@ -24,9 +26,13 @@ function Get-TextHash([string]$Value) {
     finally { $sha.Dispose() }
 }
 
-function Get-PatchedText([string]$Source) {
+function Get-PatchedText([string]$Source, [array]$Rules, [switch]$Reverse) {
     $skipped = @()
-    foreach ($rule in $patchRules) {
+    $ordered = @($Rules.Clone())
+    if ($Reverse) { [Array]::Reverse($ordered) }
+    foreach ($rule in $ordered) {
+        if ($Reverse) { $find = $rule.after; $insert = $rule.before }
+        else { $find = $rule.before; $insert = $rule.after }
         $begin = 0
         $end = $Source.Length
         if ($rule.start) {
@@ -35,19 +41,19 @@ function Get-PatchedText([string]$Source) {
         }
         $index = -1
         if ($begin -ge 0 -and $end -gt $begin) {
-            $index = $Source.IndexOf($rule.before, $begin, $end - $begin, $comparison)
+            $index = $Source.IndexOf($find, $begin, $end - $begin, $comparison)
         }
         $duplicate = $false
         if ($index -ge 0) {
-            $next = $index + $rule.before.Length
-            $duplicate = $Source.IndexOf($rule.before, $next, $end - $next, $comparison) -ge 0
+            $next = $index + $find.Length
+            $duplicate = $Source.IndexOf($find, $next, $end - $next, $comparison) -ge 0
         }
         if ($index -lt 0 -or $duplicate) {
             if (!$rule.optional) { throw "This Vivaldi build changed $($rule.name). No files were changed." }
             $skipped += $rule.name
             continue
         }
-        $Source = $Source.Remove($index, $rule.before.Length).Insert($index, $rule.after)
+        $Source = $Source.Remove($index, $find.Length).Insert($index, $insert)
     }
     return @{ Text = $Source; Skipped = $skipped }
 }
@@ -80,32 +86,26 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
     }
     if ((Get-TextHash $original) -ne $originalHash) { throw 'Unrecognized encoding in the original UI file.' }
 
-    $skipped = @()
+    $hasPanels = $live.Contains($panelsMarker)
+    $hasExtensionEditor = $live.Contains($extensionsMarker)
     if ($choice -eq 'Restore') {
-        if ($liveHash -eq $originalHash) { Write-Host 'The original UI is already in place.'; return }
-        if (!$hasBackup) { throw 'The original UI backup is missing.' }
-        if (!$live.Contains('xeida.native-split-panels.v3')) { throw 'The current file is not a Dual Panels installation.' }
-        $replacement = $original
+        if (!$hasPanels) { Write-Host 'Dual Panels is already removed.'; return }
+        $rules = if ($hasExtensionEditor) { $patchRules + $extensionRules } else { $patchRules }
+        $result = Get-PatchedText $live $rules -Reverse
     } else {
-        if ($hasBackup -and $liveHash -ne $originalHash -and !$live.Contains('xeida.native-split-panels.v3')) {
-            throw 'The UI file differs from the original backup and has other changes.'
+        if ($hasExtensionEditor) {
+            Write-Host 'This version of Dual Panels is already installed.'
+            return
         }
         if ($originalHash -ne $testedOriginalHash) {
             Write-Host 'Checking the patch against this Vivaldi build...'
         }
-        $result = Get-PatchedText $original
-        $replacement = $result.Text
-        $skipped = $result.Skipped
-        if ((Get-TextHash $replacement) -eq $liveHash) {
-            Write-Host 'This version of Dual Panels is already installed.'
-            foreach ($feature in $skipped) { Write-Host "Skipped $feature" }
-            return
-        }
-        $knownPatch = $liveHash -eq $legacyInstall -or $live.Contains('function xeidaSidebarEditor(') -or $live.Contains('/* XEIDA_DUAL_PANELS_PATCH */')
-        if ($liveHash -ne $originalHash -and !$knownPatch) {
-            throw 'This is a different patch. Restore the original and try again.'
-        }
+        $source = if ($liveHash -eq $legacyInstall) { $original } else { $live }
+        $rules = if ($hasPanels) { $extensionRules } else { $patchRules + $extensionRules }
+        $result = Get-PatchedText $source $rules
     }
+    $replacement = $result.Text
+    $skipped = $result.Skipped
 
     $pending = "$bundle.xeida-$([guid]::NewGuid().ToString('N')).tmp"
     try {
@@ -118,7 +118,7 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
         if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
     }
 
-    if ($choice -eq 'Restore') { Write-Host 'Original Vivaldi UI restored.' }
+    if ($choice -eq 'Restore') { Write-Host 'Dual Panels removed.' }
     else {
         Write-Host 'Dual Panels installed. Reopen Vivaldi and enable Both in Settings > Panel > Panel Position.'
         foreach ($feature in $skipped) { Write-Host "Skipped $feature" }
@@ -1291,6 +1291,334 @@ id:this.props.xeidaSecondary?"xeida-secondary-title-"+this.props.webPanel.id:"we
 '@
     }
 )
+$extensionRules = @(
+    @{
+        name = 'context menu on the second rail'
+        optional = $false
+        before = @'
+className: "xeida-second-switch slim-scrollbar", onKeyDown: this.xeidaNativeRailKeys
+'@
+        after = @'
+className: "xeida-second-switch slim-scrollbar", onKeyDown: this.xeidaNativeRailKeys,
+    onContextMenuCapture: event => xeidaSecondRailContextMenu(this, event)
+'@
+    }
+
+    @{
+        name = 'keep the second rail inside the window'
+        optional = $false
+        before = @'
+}, as.createElement("style", null, 
+'@
+        after = @'
+}, as.createElement("style", null, ".xeida-second-host:not(:empty) {\n  flex: 0 1 auto;\n  min-inline-size: 37px;\n}\n\n#main > .inner:has(> .xeida-second-host:not(:empty)) > #webview-container {\n  min-inline-size: 0;\n}\n\n.xeida-second-dock > .xeida-second-body {\n  flex: 0 1 min(var(--xeida-panel-width), 60vw);\n  inline-size: auto;\n}\n" + 
+'@
+    }
+
+    @{
+        name = 'native extension order bridge'
+        optional = $false
+        before = @'
+/* XEIDA_DUAL_PANELS_PATCH */
+class gze extends as.PureComponent{
+'@
+        after = @'
+/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */
+async function xeidaSecondRailContextMenu(panel, event) {
+  if (event.defaultPrevented || event.target.closest?.("button, .button-toolbar, .ToolbarButtonPopup")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  event.persist();
+  const customize = { ...((0, io.Z)("Customize Panels")), handler: panel.xeidaOpenSecondEditor };
+  const menu = (await panel.toolbarMenu()) || [];
+  const items = menu.filter(item => item.labelEnglish !== customize.labelEnglish);
+  (0, Ao.Z)(panel.context, [customize, Ze.Z.separatorItem, ...items])(event);
+}
+
+function xeidaExtensionOrder() {
+  const extensions = n(26376).Z.getState();
+  const prefs = n(87241).Z;
+  const stored = prefs.getSync("EXTENSION_BUTTON_ORDER_BROWSER") || [];
+  const ranks = new Map(stored.map((id, index) => [id, index]));
+  const ordered = [...extensions.keys()].sort((a, b) => (ranks.get(a) ?? -1) - (ranks.get(b) ?? -1));
+  return { extensions, prefs, ordered };
+}
+
+function xeidaExtensionEntries(windowId) {
+  const { extensions, ordered } = xeidaExtensionOrder();
+  const privateWindow = ie.ZP.isIncognito(windowId);
+  return ordered.flatMap(id => {
+    const info = extensions.get(id)?.get(-1);
+    if (!info || id === n(42481).Ug || (privateWindow && !info.allowInIncognito)) return [];
+    return [{ id: "xeida-extension-row:" + id, extensionId: id, title: info.name || id, icon: info.badgeIcon }];
+  });
+}
+
+function xeidaUseExtensionEditor(enabled, windowId) {
+  const [expanded, setExpanded] = as.useState(false);
+  const [entries, setEntries] = as.useState([]);
+  const [marker, setMarker] = as.useState(null);
+  const [announcement, setAnnouncement] = as.useState("");
+  const dragged = as.useRef(null);
+  const scrollFrame = as.useRef(0);
+  const listId = as.useId();
+  const active = enabled && expanded;
+
+  as.useEffect(() => {
+    if (!active) return;
+    const store = n(26376).Z;
+    const prefs = n(87241).Z;
+    const update = () => setEntries(xeidaExtensionEntries(windowId));
+    store.addListener(update);
+    prefs.addListener("EXTENSION_BUTTON_ORDER_BROWSER", update);
+    update();
+    return () => {
+      store.removeListener(update);
+      prefs.removeListener("EXTENSION_BUTTON_ORDER_BROWSER", update);
+    };
+  }, [active, windowId]);
+
+  as.useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
+
+  function move(id, target, after) {
+    if (id === target) return;
+    const { ordered, prefs } = xeidaExtensionOrder();
+    const currentEntries = xeidaExtensionEntries(windowId);
+    const visible = currentEntries.map(item => item.extensionId);
+    const source = visible.indexOf(id);
+    if (source < 0 || !visible.includes(target)) return;
+    const destination = visible.filter(other => other !== id);
+    const index = destination.indexOf(target) + Number(after);
+    if (index === source) return;
+    destination.splice(index, 0, id);
+    const subset = new Set(visible);
+    let next = 0;
+    const result = ordered.map(id => subset.has(id) ? destination[next++] : id);
+    prefs.set({ EXTENSION_BUTTON_ORDER_BROWSER: result });
+    const entry = currentEntries[source];
+    setAnnouncement(entry.title + " moved to position " + (index + 1) + " of " + visible.length);
+  }
+
+  function stopDrag() {
+    dragged.current = null;
+    cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = 0;
+    setMarker(null);
+  }
+
+  function targetAt(drag) {
+    const row = drag.editor.ownerDocument.elementFromPoint(drag.x, drag.y)?.closest("[data-xeida-extension]");
+    if (!row || !drag.editor.contains(row)) return null;
+    const box = row.getBoundingClientRect();
+    return { id: row.dataset.xeidaExtension, edge: drag.y >= box.top + box.height / 2 ? "after" : "before" };
+  }
+
+  function refreshDrag() {
+    const drag = dragged.current;
+    if (!drag?.moved) return;
+    const target = targetAt(drag);
+    setMarker(previous => previous?.id === target?.id && previous?.edge === target?.edge ? previous : target);
+    if (!drag.scrollArea) return;
+    const box = drag.scrollArea.getBoundingClientRect();
+    if (drag.x < box.left || drag.x > box.right || drag.y < box.top || drag.y > box.bottom) return;
+    const speed = drag.y < box.top + 24 ? -8 : drag.y > box.bottom - 24 ? 8 : 0;
+    if (!speed) return;
+    const previousTop = drag.scrollArea.scrollTop;
+    drag.scrollArea.scrollTop += speed;
+    if (drag.scrollArea.scrollTop !== previousTop) scrollFrame.current = requestAnimationFrame(refreshDrag);
+  }
+
+  const arrow = enabled && as.createElement("button", {
+    type: "button", className: "xeida-extension-editor-expand",
+    "aria-label": active ? "Collapse extensions" : "Expand extensions", "aria-expanded": active,
+    title: active ? "Collapse extensions" : "Expand extensions",
+    onClick: event => { event.stopPropagation(); stopDrag(); setExpanded(value => !value); },
+    onKeyDown: event => event.stopPropagation()
+  }, as.createElement("span", { "aria-hidden": true }, active ? "▾" : "▸"));
+
+  function row(item, offset) {
+    const id = item.extensionId;
+    return as.createElement("div", {
+      className: "xeida-extension-editor-row",
+      style: { transform: "translate3d(0, " + offset + "px, 0)" },
+      "data-xeida-extension": id,
+      "data-xeida-drop": marker?.id === id ? marker.edge : undefined
+    },
+    item.icon && as.createElement("img", { alt: "", src: item.icon, draggable: false }),
+    as.createElement("span", { className: "xeida-extension-editor-name", title: item.title }, item.title),
+    as.createElement("button", {
+      type: "button", className: "xeida-extension-editor-handle",
+      title: "Drag or use Alt+Up / Alt+Down",
+      "aria-label": "Reorder " + item.title, "aria-describedby": listId,
+      onKeyDown: event => {
+        if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const down = event.key === "ArrowDown";
+        const neighbor = entries[entries.findIndex(entry => entry.extensionId === id) + (down ? 1 : -1)];
+        if (!neighbor) return;
+        const button = event.currentTarget;
+        move(id, neighbor.extensionId, down);
+        requestAnimationFrame(() => { if (button.isConnected) button.scrollIntoView({ block: "nearest" }); });
+      },
+      onPointerDown: event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        const handle = event.currentTarget;
+        const editor = handle.closest(".CustomizePanelPopup");
+        let scrollArea = handle.parentElement;
+        while (scrollArea && scrollArea !== editor.parentElement && !/auto|scroll/.test(getComputedStyle(scrollArea).overflowY)) {
+          scrollArea = scrollArea.parentElement;
+        }
+        const { pointerId, clientX, clientY } = event;
+        dragged.current = {
+          id, pointerId, editor, startX: clientX, startY: clientY,
+          scrollArea: scrollArea === editor.parentElement ? null : scrollArea
+        };
+        handle.setPointerCapture(pointerId);
+        event.stopPropagation();
+      },
+      onPointerMove: event => {
+        const drag = dragged.current;
+        if (drag?.pointerId !== event.pointerId) return;
+        drag.x = event.clientX;
+        drag.y = event.clientY;
+        drag.moved ||= Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 4;
+        cancelAnimationFrame(scrollFrame.current);
+        refreshDrag();
+      },
+      onPointerUp: event => {
+        const drag = dragged.current;
+        if (drag?.pointerId !== event.pointerId) return;
+        const target = drag.moved && targetAt({ ...drag, x: event.clientX, y: event.clientY });
+        if (target) move(id, target.id, target.edge === "after");
+        stopDrag();
+      },
+      onLostPointerCapture: stopDrag
+    }, as.createElement(gS, { type: "reorder" })));
+  }
+
+  const status = active && as.createElement("div", { className: "xeida-extension-editor-status" },
+    as.createElement("span", { id: listId }, "Use Alt+Up or Alt+Down to change position."),
+    as.createElement("span", { role: "status" }, announcement)
+  );
+  return { entries: active ? entries : [], arrow, row, status };
+}
+
+/* XEIDA_DUAL_PANELS_PATCH */
+class gze extends as.PureComponent{
+'@
+    }
+
+    @{
+        name = 'expand extension rows below their group'
+        optional = $false
+        before = @'
+t[21]=n,t[22]=z}else z=t[22];const C=z;let T;
+'@
+        after = @'
+t[21]=n,t[22]=z}else z=t[22];const C=z,xeidaEditor=xeidaUseExtensionEditor(C.some(row=>row.type==="Extensions"),n),xeidaRows=xeidaEditor.entries.length?C.flatMap(row=>row.type==="Extensions"?[row,...xeidaEditor.entries.map(entry=>({...entry,xeidaParent:row.id}))]:[row]):C;let T;
+'@
+    }
+
+    @{
+        name = 'native panel drag targets with extension rows expanded'
+        optional = $false
+        before = @'
+a=Math.max(0,Math.min(C.length-1,Math.floor(o/30))),l=C[a]?.id;
+'@
+        after = @'
+a=Math.max(0,Math.min(xeidaRows.length-1,Math.floor(o/30))),l=xeidaRows[a]?.xeidaParent??xeidaRows[a]?.id;
+'@
+    }
+
+    @{
+        name = 'size the editor for expanded rows'
+        optional = $false
+        before = @'
+const me=30*(C.length+1);
+'@
+        after = @'
+const me=30*(xeidaRows.length+1);
+'@
+    }
+
+    @{
+        name = 'place expanded rows in the original editor'
+        optional = $false
+        before = @'
+const be=C.map((t,n)=>(0,ms.jsx)(WP,
+'@
+        after = @'
+const be=xeidaRows.map((t,n)=>(0,ms.jsx)(WP,
+'@
+    }
+
+    @{
+        name = 'render extension reorder handles'
+        optional = $false
+        before = @'
+const{posY:s}=i;if(t.xeidaDivider)
+'@
+        after = @'
+const{posY:s}=i;if(t.xeidaParent)return xeidaEditor.row(t,s);if(t.xeidaDivider)
+'@
+    }
+
+    @{
+        name = 'wire the native extension row expander'
+        optional = $false
+        before = @'
+xeidaFirstRow:n===C.findIndex(row=>!row.xeidaDivider),
+'@
+        after = @'
+xeidaFirstRow:t.id===C.find(row=>!row.xeidaDivider)?.id,xeidaExtensionToggle:t.type==="Extensions"?xeidaEditor.arrow:null,
+'@
+    }
+
+    @{
+        name = 'reserve the extension toggle render slot'
+        optional = $false
+        before = @'
+const P4=function(e){const t=(0,rs.c)(51)
+'@
+        after = @'
+const P4=function(e){const t=(0,rs.c)(52)
+'@
+    }
+
+    @{
+        name = 'update the extension toggle state'
+        optional = $false
+        before = @'
+t[48]!==y||t[49]!==S?(_=(0,ms.jsxs)("div",{ref:f,className:M
+'@
+        after = @'
+t[48]!==y||t[49]!==S||t[51]!==e.xeidaExtensionToggle?(_=(0,ms.jsxs)("div",{ref:f,className:M
+'@
+    }
+
+    @{
+        name = 'show the expand arrow next to the checkbox'
+        optional = $false
+        before = @'
+children:[O,v,y,S,C,T,x]}),t[36]=s
+'@
+        after = @'
+children:[O,v,y,S,C,T,e.xeidaExtensionToggle,x]}),t[51]=e.xeidaExtensionToggle,t[36]=s
+'@
+    }
+
+    @{
+        name = 'style the reorder controls'
+        optional = $false
+        before = @'
+ref:r,style:ge,children:[be,fe]
+'@
+        after = @'
+ref:r,style:ge,children:[be,fe,xeidaEditor.status,(0,ms.jsx)("style",{children:".xeida-extension-editor-expand,\n.xeida-extension-editor-handle {\n  display: inline-grid;\n  place-items: center;\n  flex: 0 0 22px;\n  block-size: 22px;\n  padding: 0;\n  background: transparent;\n  border: 0;\n  color: inherit;\n}\n\n.xeida-extension-editor-expand { margin-inline-start: -4px; }\n.xeida-extension-editor-handle { cursor: grab; touch-action: none; user-select: none; }\n.xeida-extension-editor-handle:active { cursor: grabbing; }\n.xeida-extension-editor-row {\n  position: absolute;\n  inset-inline: 8px;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  height: 30px;\n  padding-inline: 12px 4px;\n  border-inline-start: 1px solid var(--colorBorder);\n}\n.xeida-extension-editor-row:hover,\n.xeida-extension-editor-row:focus-within { background: var(--colorBgDarker); }\n.xeida-extension-editor-row[data-xeida-drop=\"before\"] { box-shadow: inset 0 2px var(--colorHighlightBg); }\n.xeida-extension-editor-row[data-xeida-drop=\"after\"] { box-shadow: inset 0 -2px var(--colorHighlightBg); }\n.xeida-extension-editor-row img { width: 16px; height: 16px; }\n.xeida-extension-editor-name {\n  flex: 1;\n  min-width: 0;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  overflow: hidden;\n}\n.xeida-extension-editor-status {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n}\n\n"})]
+'@
+    }
+)
 
 # Installer menu
 try {
@@ -1313,7 +1641,7 @@ try {
         Invoke-VivaldiSetup $app $Action
         return
     }
-    Write-Host 'Vivaldi Dual Panels'
+    Write-Host 'Vivaldi Dual Panels v1.1.0'
     Write-Host $app
     while ($true) {
         Write-Host '[I] Install or reapply, [R] restore original, [Enter] close'

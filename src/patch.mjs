@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { Script } from "node:vm";
 
 const expectedHash = "16769aa2c79fcf2c11a4dee383c1cb1fcbaaec48c445ac37468f48476f71864c";
+const testableHashes = new Set([expectedHash, "45cc24e6da21dd79b3e587404303bcf2552c1d1205f58217c268c6ef69fd69c7"]);
 const digest = value => createHash("sha256").update(value).digest("hex");
 const registry = 'globalThis[Symbol.for("xeida.vivaldi.native-split-panels")]';
 const bothSetting = `
@@ -58,8 +59,8 @@ const optional = new Set([
 ]);
 
 export function patchBundle(source, dock, css, changes = []) {
-  if (digest(source) !== expectedHash) {
-    throw new Error("Expected the original Windows Vivaldi 8.3.4191.57 bundle. No files written.");
+  if (!testableHashes.has(digest(source))) {
+    throw new Error("Expected an original Windows Vivaldi bundle from a supported build. No files written.");
   }
   const replaceOnce = (text, before, after, name) => {
     const changed = replaceText(text, before, after, name);
@@ -212,6 +213,33 @@ export function patchBundle(source, dock, css, changes = []) {
   return result;
 }
 
+function patchExtensionEditor(source, code, css, dockLayout, rules) {
+  const apply = (before, after, name) => {
+    source = replaceText(source, before, after, name);
+    rules.push({ before, after, name });
+  };
+  const rail = 'className: "xeida-second-switch slim-scrollbar", onKeyDown: this.xeidaNativeRailKeys';
+  apply(rail, rail + ',\n    onContextMenuCapture: event => xeidaSecondRailContextMenu(this, event)', "context menu on the second rail");
+  const dockStyle = '}, as.createElement("style", null, ';
+  apply(dockStyle, dockStyle + JSON.stringify(dockLayout) + ' + ', "keep the second rail inside the window");
+  const marker = '/* XEIDA_DUAL_PANELS_PATCH */\nclass gze extends as.PureComponent{';
+  apply(marker, '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */\n' + code + '\n' + marker, "native extension order bridge");
+  const rows = 't[21]=n,t[22]=z}else z=t[22];const C=z;let T;';
+  apply(rows, rows.replace('const C=z;', 'const C=z,xeidaEditor=xeidaUseExtensionEditor(C.some(row=>row.type==="Extensions"),n),xeidaRows=xeidaEditor.entries.length?C.flatMap(row=>row.type==="Extensions"?[row,...xeidaEditor.entries.map(entry=>({...entry,xeidaParent:row.id}))]:[row]):C;'), "expand extension rows below their group");
+  const hit = 'a=Math.max(0,Math.min(C.length-1,Math.floor(o/30))),l=C[a]?.id;';
+  apply(hit, 'a=Math.max(0,Math.min(xeidaRows.length-1,Math.floor(o/30))),l=xeidaRows[a]?.xeidaParent??xeidaRows[a]?.id;', "native panel drag targets with extension rows expanded");
+  apply('const me=30*(C.length+1);', 'const me=30*(xeidaRows.length+1);', "size the editor for expanded rows");
+  apply('const be=C.map((t,n)=>(0,ms.jsx)(WP,', 'const be=xeidaRows.map((t,n)=>(0,ms.jsx)(WP,', "place expanded rows in the original editor");
+  apply('const{posY:s}=i;if(t.xeidaDivider)', 'const{posY:s}=i;if(t.xeidaParent)return xeidaEditor.row(t,s);if(t.xeidaDivider)', "render extension reorder handles");
+  apply('xeidaFirstRow:n===C.findIndex(row=>!row.xeidaDivider),', 'xeidaFirstRow:t.id===C.find(row=>!row.xeidaDivider)?.id,xeidaExtensionToggle:t.type==="Extensions"?xeidaEditor.arrow:null,', "wire the native extension row expander");
+  apply('const P4=function(e){const t=(0,rs.c)(51)', 'const P4=function(e){const t=(0,rs.c)(52)', "reserve the extension toggle render slot");
+  apply('t[48]!==y||t[49]!==S?(_=(0,ms.jsxs)("div",{ref:f,className:M', 't[48]!==y||t[49]!==S||t[51]!==e.xeidaExtensionToggle?(_=(0,ms.jsxs)("div",{ref:f,className:M', "update the extension toggle state");
+  apply('children:[O,v,y,S,C,T,x]}),t[36]=s', 'children:[O,v,y,S,C,T,e.xeidaExtensionToggle,x]}),t[51]=e.xeidaExtensionToggle,t[36]=s', "show the expand arrow next to the checkbox");
+  apply('ref:r,style:ge,children:[be,fe]', 'ref:r,style:ge,children:[be,fe,xeidaEditor.status,(0,ms.jsx)("style",{children:' + JSON.stringify(css) + '})]', "style the reorder controls");
+  new Script(source, { filename: "bundle.js" });
+  return source;
+}
+
 function formatInstallerRules(changes) {
   const quoted = value => "'" + value.replaceAll("'", "''") + "'";
   const block = value => {
@@ -236,21 +264,26 @@ async function main() {
       || (basename(output) === "bundle.js" && /[\\/]AppData[\\/]/i.test(dirname(resolve(output))))) {
     throw new Error("Write a separate test bundle. Do not patch the installed browser in place.");
   }
-  const [source, dock, css] = await Promise.all([
+  const [source, dock, css, extensionCode, extensionCss, dockLayout] = await Promise.all([
     readFile(input, "utf8"),
     readFile(new URL("./dock.js", import.meta.url), "utf8"),
-    readFile(new URL("./dock.css", import.meta.url), "utf8")
+    readFile(new URL("./dock.css", import.meta.url), "utf8"),
+    readFile(new URL("./extension-order.js", import.meta.url), "utf8"),
+    readFile(new URL("./extension-order.css", import.meta.url), "utf8"),
+    readFile(new URL("./dock-layout.css", import.meta.url), "utf8")
   ]);
   const changes = [];
-  const patched = patchBundle(source, dock, css, changes);
+  const extensionRules = [];
+  const patched = patchExtensionEditor(patchBundle(source, dock, css, changes), extensionCode, extensionCss, dockLayout, extensionRules);
   await writeFile(output, patched, { flag: "wx" });
   if (installerPath) {
     const template = await readFile(new URL("./install-template.ps1", import.meta.url), "utf8");
     const withHash = replaceText(template, "__TESTED_ORIGINAL_HASH__", expectedHash, "tested release hash");
-    const installer = replaceText(withHash, "__PATCH_RULES__", formatInstallerRules(changes), "readable patch rules");
+    const withPanels = replaceText(withHash, "__PATCH_RULES__", formatInstallerRules(changes), "readable patch rules");
+    const installer = replaceText(withPanels, "__EXTENSION_RULES__", formatInstallerRules(extensionRules), "readable extension rules");
     await writeFile(installerPath, "\uFEFF" + installer, { flag: "wx" });
   }
-  process.stdout.write("Vivaldi 8.3.4191.57 test bundle SHA-256: " + digest(patched) + "\n");
+  process.stdout.write("Patched Vivaldi bundle SHA-256: " + digest(patched) + "\n");
 }
 
 await main().catch(error => {
