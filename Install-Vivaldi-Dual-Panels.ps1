@@ -19,6 +19,7 @@ $legacyInstall = '128F0BB5D8ABE370AAB7822F672B5246DDE79E970B69213FC9F3504874CC6A
 $panelsMarker = 'xeida.native-split-panels.v3'
 $extensionsMarker = '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */'
 $widthMarker = '/* XEIDA_DUAL_PANELS_WIDTH_V1 */'
+$autoHideMarker = '/* XEIDA_DUAL_PANELS_AUTO_HIDE_V1 */'
 $comparison = [StringComparison]::Ordinal
 
 function Get-TextHash([string]$Value) {
@@ -90,13 +91,15 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
     $hasPanels = $live.Contains($panelsMarker)
     $hasExtensionEditor = $live.Contains($extensionsMarker)
     $hasWidthUpdate = $live.Contains($widthMarker)
+    $hasAutoHide = $live.Contains($autoHideMarker)
     if ($choice -eq 'Restore') {
         if (!$hasPanels) { Write-Host 'Dual Panels is already removed.'; return }
         $rules = if ($hasExtensionEditor) { $patchRules + $extensionRules } else { $patchRules }
         if ($hasWidthUpdate) { $rules += $widthRules }
+        if ($hasAutoHide) { $rules += $autoHideRules }
         $result = Get-PatchedText $live $rules -Reverse
     } else {
-        if ($hasWidthUpdate) {
+        if ($hasAutoHide) {
             Write-Host 'This version of Dual Panels is already installed.'
             return
         }
@@ -107,7 +110,8 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
         $rules = @()
         if (!$hasPanels) { $rules += $patchRules }
         if (!$hasExtensionEditor) { $rules += $extensionRules }
-        $rules += $widthRules
+        if (!$hasWidthUpdate) { $rules += $widthRules }
+        $rules += $autoHideRules
         $result = Get-PatchedText $source $rules
     }
     $replacement = $result.Text
@@ -1695,6 +1699,215 @@ flex: 0 1 auto;\n  inline-size: var(--xeida-panel-width);
 '@
     }
 )
+$autoHideRules = @(
+    @{
+        name = 'track Both mode in the native window''s auto-hide layout'
+        optional = $false
+        before = @'
+class ztt extends as.PureComponent{
+'@
+        after = @'
+class ztt extends as.PureComponent{
+  /* XEIDA_DUAL_PANELS_AUTO_HIDE_V1 */
+  xeidaWatchAutoHidePanels() {
+    const storage = this.context.document.defaultView.chrome.storage;
+    const key = "xeida.panels.both";
+    let active = true;
+    let changed = false;
+    const onChanged = (changes, area) => {
+      if (area !== "local" || !Object.hasOwn(changes, key)) return;
+      changed = true;
+      this.setState({ xeidaBoth: changes[key].newValue === true });
+    };
+    storage.onChanged.addListener(onChanged);
+    void storage.local.get(key).then(prefs => {
+      if (active && !changed) this.setState({ xeidaBoth: prefs[key] === true });
+    }, () => {});
+    return () => { active = false; storage.onChanged.removeListener(onChanged); };
+  }
+
+  xeidaAutoHideHostReady = node => {
+    if (node) globalThis[Symbol.for("xeida.vivaldi.native-split-panels")]?.get(this.context.vivaldiWindowId)?.forceUpdate();
+  };
+
+  xeidaAutoHideHost(side) {
+    return as.createElement("div", {
+      id: "xeida-auto-hide-host-" + side,
+      className: "xeida-second-host xeida-auto-hide-host",
+      ref: this.xeidaAutoHideHostReady
+    });
+  }
+
+'@
+    }
+
+    @{
+        name = 'initialize the auto-hide layout'
+        optional = $false
+        before = @'
+isMailPage:l,triggeredSide:void 0},this._updateKeyUIMode()
+'@
+        after = @'
+isMailPage:l,triggeredSide:void 0,xeidaBoth:false},this._updateKeyUIMode()
+'@
+    }
+
+    @{
+        name = 'listen for Both mode changes'
+        optional = $false
+        before = @'
+async componentDidMount(){const{selectWindow:e,vivaldiWindowId:t,screen:n}=this.context;
+'@
+        after = @'
+async componentDidMount(){this.xeidaStopWatchingAutoHidePanels=this.xeidaWatchAutoHidePanels();const{selectWindow:e,vivaldiWindowId:t,screen:n}=this.context;
+'@
+    }
+
+    @{
+        name = 'stop listening when the window closes'
+        optional = $false
+        before = @'
+componentWillUnmount(){this.vpnObserver.stop(),this.homeButtonPolicyObserver.stop()
+'@
+        after = @'
+componentWillUnmount(){this.xeidaStopWatchingAutoHidePanels?.();this.vpnObserver.stop(),this.homeButtonPolicyObserver.stop()
+'@
+    }
+
+    @{
+        name = 'use Vivaldi''s Panel and fullscreen auto-hide decisions'
+        optional = $false
+        before = @'
+f=e.panel&&"left"===r,M=e.panel&&"right"===r,
+'@
+        after = @'
+f=e.panel&&"left"===r,M=e.panel&&"right"===r,xeidaLeft=M&&this.state.xeidaBoth,xeidaRight=f&&this.state.xeidaBoth,
+'@
+    }
+
+    @{
+        name = 'enable the native right edge wrapper for the second rail'
+        optional = $false
+        before = @'
+isEnabled:m||M,hasTabBar:m,
+'@
+        after = @'
+isEnabled:m||M||xeidaRight,xeidaSecondPanel:xeidaRight,hasTabBar:m,
+'@
+    }
+
+    @{
+        name = 'enable the native left edge wrapper for the second rail'
+        optional = $false
+        before = @'
+isEnabled:b||f,hasTabBar:b,
+'@
+        after = @'
+isEnabled:b||f||xeidaLeft,xeidaSecondPanel:xeidaLeft,hasTabBar:b,
+'@
+    }
+
+    @{
+        name = 'mount the second rail on the native right edge'
+        optional = $false
+        before = @'
+M&&(0,ms.jsx)(bze,{position:r,
+'@
+        after = @'
+xeidaRight&&this.xeidaAutoHideHost("right"),M&&(0,ms.jsx)(bze,{position:r,xeidaAutoHide:true,
+'@
+    }
+
+    @{
+        name = 'mount the second rail on the native left edge'
+        optional = $false
+        before = @'
+f&&(0,ms.jsx)(bze,{position:r,
+'@
+        after = @'
+xeidaLeft&&this.xeidaAutoHideHost("left"),f&&(0,ms.jsx)(bze,{position:r,xeidaAutoHide:true,
+'@
+    }
+
+    @{
+        name = 'select the docked or auto-hidden host'
+        optional = $false
+        before = @'
+const host = this.context.document.getElementById("xeida-second-host-" + side);
+'@
+        after = @'
+const autoHide = this.props.xeidaAutoHide;
+  const host = this.context.document.getElementById((autoHide ? "xeida-auto-hide-host-" : "xeida-second-host-") + side);
+'@
+    }
+
+    @{
+        name = 'give toolbars and popups the correct edge context'
+        optional = $false
+        before = @'
+return QG.createPortal(dock, host);
+'@
+        after = @'
+return QG.createPortal(autoHide ? as.createElement(nx.Provider, { value: { position: side } }, dock) : dock, host);
+'@
+    }
+
+    @{
+        name = 'expose the native wrapper focus handlers to the portal'
+        optional = $false
+        before = @'
+as.useEffect(V,H),t[69]!==n||t[70]!==l||t[71]!==e.position||t[72]!==r?
+'@
+        after = @'
+as.useEffect(V,H),as.useLayoutEffect(() => {
+    const node = a.current?.nodeRef.current;
+    if (!node || !e.xeidaSecondPanel) return;
+    // A portal's React focus events follow its source tree, so forward them to its physical wrapper.
+    node.xeidaPanelFocus = { focus: y, blur: z };
+    return () => { delete node.xeidaPanelFocus; };
+  }, [e.xeidaSecondPanel, y, z]),t[69]!==n||t[70]!==l||t[71]!==e.position||t[72]!==r?
+'@
+    }
+
+    @{
+        name = 'keep keyboard focus on the correct edge'
+        optional = $false
+        before = @'
+const dock = as.createElement("aside", {
+'@
+        after = @'
+const forwardFocus = (type, event) => {
+    event.stopPropagation();
+    host.closest(".auto-hide-wrapper")?.xeidaPanelFocus?.[type](event);
+  };
+  const dock = as.createElement("aside", {
+    onFocus: autoHide ? event => forwardFocus("focus", event) : undefined,
+    onBlur: autoHide ? event => forwardFocus("blur", event) : undefined,
+'@
+    }
+
+    @{
+        name = 'keep the wrapper visible while customizing the second rail'
+        optional = $false
+        before = @'
+#browser > .button-popup, #browser > .extension-popup, #panels-container > .CustomizePanelPopup
+'@
+        after = @'
+#browser > .button-popup, #browser > .extension-popup, #panels-container > .CustomizePanelPopup, .auto-hide-wrapper.show .xeida-second-dock > .CustomizePanelPopup
+'@
+    }
+
+    @{
+        name = 'fit the floating rail to the window and honor reduced motion'
+        optional = $false
+        before = @'
+}, as.createElement("style", null, 
+'@
+        after = @'
+}, as.createElement("style", null, "\n.auto-hide-wrapper:has(> .xeida-auto-hide-host) { max-inline-size: calc(100vw - 12px); }\n#browser.fullscreen.inner .xeida-second-host { display: none; }\n@media (prefers-reduced-motion: reduce) {\n  .auto-hide-wrapper:has(> .xeida-auto-hide-host) { transition-property: none; }\n}\n" + 
+'@
+    }
+)
 
 # Installer menu
 try {
@@ -1717,7 +1930,7 @@ try {
         Invoke-VivaldiSetup $app $Action
         return
     }
-    Write-Host 'Vivaldi Dual Panels v1.1.1'
+    Write-Host 'Vivaldi Dual Panels v1.1.2'
     Write-Host $app
     while ($true) {
         Write-Host '[I] Install or reapply, [R] restore original, [Enter] close'

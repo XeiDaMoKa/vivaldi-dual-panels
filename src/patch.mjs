@@ -286,6 +286,96 @@ limitPanelWidth = width => {
   return source;
 }
 
+function patchPanelAutoHide(source, rules) {
+  const apply = (before, after, name) => {
+    source = replaceText(source, before, after, name);
+    rules.push({ before, after, name });
+  };
+
+  const mainWindow = 'class ztt extends as.PureComponent{';
+  apply(mainWindow, mainWindow + `
+  /* XEIDA_DUAL_PANELS_AUTO_HIDE_V1 */
+  xeidaWatchAutoHidePanels() {
+    const storage = this.context.document.defaultView.chrome.storage;
+    const key = "xeida.panels.both";
+    let active = true;
+    let changed = false;
+    const onChanged = (changes, area) => {
+      if (area !== "local" || !Object.hasOwn(changes, key)) return;
+      changed = true;
+      this.setState({ xeidaBoth: changes[key].newValue === true });
+    };
+    storage.onChanged.addListener(onChanged);
+    void storage.local.get(key).then(prefs => {
+      if (active && !changed) this.setState({ xeidaBoth: prefs[key] === true });
+    }, () => {});
+    return () => { active = false; storage.onChanged.removeListener(onChanged); };
+  }
+
+  xeidaAutoHideHostReady = node => {
+    if (node) ${registry}?.get(this.context.vivaldiWindowId)?.forceUpdate();
+  };
+
+  xeidaAutoHideHost(side) {
+    return as.createElement("div", {
+      id: "xeida-auto-hide-host-" + side,
+      className: "xeida-second-host xeida-auto-hide-host",
+      ref: this.xeidaAutoHideHostReady
+    });
+  }
+`, "track Both mode in the native window's auto-hide layout");
+  apply('isMailPage:l,triggeredSide:void 0},this._updateKeyUIMode()',
+    'isMailPage:l,triggeredSide:void 0,xeidaBoth:false},this._updateKeyUIMode()', "initialize the auto-hide layout");
+  apply('async componentDidMount(){const{selectWindow:e,vivaldiWindowId:t,screen:n}=this.context;',
+    'async componentDidMount(){this.xeidaStopWatchingAutoHidePanels=this.xeidaWatchAutoHidePanels();const{selectWindow:e,vivaldiWindowId:t,screen:n}=this.context;', "listen for Both mode changes");
+  apply('componentWillUnmount(){this.vpnObserver.stop(),this.homeButtonPolicyObserver.stop()',
+    'componentWillUnmount(){this.xeidaStopWatchingAutoHidePanels?.();this.vpnObserver.stop(),this.homeButtonPolicyObserver.stop()', "stop listening when the window closes");
+
+  const flags = 'f=e.panel&&"left"===r,M=e.panel&&"right"===r,';
+  apply(flags, flags + 'xeidaLeft=M&&this.state.xeidaBoth,xeidaRight=f&&this.state.xeidaBoth,', "use Vivaldi's Panel and fullscreen auto-hide decisions");
+  apply('isEnabled:m||M,hasTabBar:m,', 'isEnabled:m||M||xeidaRight,xeidaSecondPanel:xeidaRight,hasTabBar:m,', "enable the native right edge wrapper for the second rail");
+  apply('isEnabled:b||f,hasTabBar:b,', 'isEnabled:b||f||xeidaLeft,xeidaSecondPanel:xeidaLeft,hasTabBar:b,', "enable the native left edge wrapper for the second rail");
+  apply('M&&(0,ms.jsx)(bze,{position:r,', 'xeidaRight&&this.xeidaAutoHideHost("right"),M&&(0,ms.jsx)(bze,{position:r,xeidaAutoHide:true,', "mount the second rail on the native right edge");
+  apply('f&&(0,ms.jsx)(bze,{position:r,', 'xeidaLeft&&this.xeidaAutoHideHost("left"),f&&(0,ms.jsx)(bze,{position:r,xeidaAutoHide:true,', "mount the second rail on the native left edge");
+
+  const host = 'const host = this.context.document.getElementById("xeida-second-host-" + side);';
+  apply(host, `const autoHide = this.props.xeidaAutoHide;
+  const host = this.context.document.getElementById((autoHide ? "xeida-auto-hide-host-" : "xeida-second-host-") + side);`, "select the docked or auto-hidden host");
+  const portal = 'return QG.createPortal(dock, host);';
+  apply(portal, 'return QG.createPortal(autoHide ? as.createElement(nx.Provider, { value: { position: side } }, dock) : dock, host);', "give toolbars and popups the correct edge context");
+
+  const hooks = 'as.useEffect(V,H),t[69]!==n||t[70]!==l||t[71]!==e.position||t[72]!==r?';
+  apply(hooks, `as.useEffect(V,H),as.useLayoutEffect(() => {
+    const node = a.current?.nodeRef.current;
+    if (!node || !e.xeidaSecondPanel) return;
+    // A portal's React focus events follow its source tree, so forward them to its physical wrapper.
+    node.xeidaPanelFocus = { focus: y, blur: z };
+    return () => { delete node.xeidaPanelFocus; };
+  }, [e.xeidaSecondPanel, y, z]),t[69]!==n||t[70]!==l||t[71]!==e.position||t[72]!==r?`, "expose the native wrapper focus handlers to the portal");
+  const dock = 'const dock = as.createElement("aside", {';
+  apply(dock, `const forwardFocus = (type, event) => {
+    event.stopPropagation();
+    host.closest(".auto-hide-wrapper")?.xeidaPanelFocus?.[type](event);
+  };
+  ${dock}
+    onFocus: autoHide ? event => forwardFocus("focus", event) : undefined,
+    onBlur: autoHide ? event => forwardFocus("blur", event) : undefined,`, "keep keyboard focus on the correct edge");
+  const popup = '#browser > .button-popup, #browser > .extension-popup, #panels-container > .CustomizePanelPopup';
+  apply(popup, popup + ', .auto-hide-wrapper.show .xeida-second-dock > .CustomizePanelPopup', "keep the wrapper visible while customizing the second rail");
+
+  const dockStyle = '}, as.createElement("style", null, ';
+  const autoHideStyle = `
+.auto-hide-wrapper:has(> .xeida-auto-hide-host) { max-inline-size: calc(100vw - 12px); }
+#browser.fullscreen.inner .xeida-second-host { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .auto-hide-wrapper:has(> .xeida-auto-hide-host) { transition-property: none; }
+}
+`;
+  apply(dockStyle, dockStyle + JSON.stringify(autoHideStyle) + ' + ', "fit the floating rail to the window and honor reduced motion");
+  new Script(source, { filename: "bundle.js" });
+  return source;
+}
+
 function formatInstallerRules(changes) {
   const quoted = value => "'" + value.replaceAll("'", "''") + "'";
   const block = value => {
@@ -332,15 +422,18 @@ async function main() {
   const changes = [];
   const extensionRules = [];
   const widthRules = [];
+  const autoHideRules = [];
   const withEditor = patchExtensionEditor(patchBundle(source, dock, css, changes), extensionCode, extensionCss, dockLayout, extensionRules);
-  const patched = patchPanelWidths(withEditor, widthRules);
+  const withWidths = patchPanelWidths(withEditor, widthRules);
+  const patched = patchPanelAutoHide(withWidths, autoHideRules);
   await writeFile(output, patched, { flag: "wx" });
   if (installerPath) {
     const template = await readFile(new URL("./install-template.ps1", import.meta.url), "utf8");
     const withHash = replaceText(template, "__TESTED_ORIGINAL_HASH__", expectedHash, "tested release hash");
     const withPanels = replaceText(withHash, "__PATCH_RULES__", formatInstallerRules(changes), "readable patch rules");
     const withExtensions = replaceText(withPanels, "__EXTENSION_RULES__", formatInstallerRules(extensionRules), "readable extension rules");
-    const installer = replaceText(withExtensions, "__WIDTH_RULES__", formatInstallerRules(widthRules), "readable width rules");
+    const withWidthRules = replaceText(withExtensions, "__WIDTH_RULES__", formatInstallerRules(widthRules), "readable width rules");
+    const installer = replaceText(withWidthRules, "__AUTO_HIDE_RULES__", formatInstallerRules(autoHideRules), "readable auto-hide rules");
     await writeFile(installerPath, "\uFEFF" + installer, { flag: "wx" });
   }
   process.stdout.write("Patched Vivaldi bundle SHA-256: " + digest(patched) + "\n");

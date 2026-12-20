@@ -19,6 +19,7 @@ $legacyInstall = '128F0BB5D8ABE370AAB7822F672B5246DDE79E970B69213FC9F3504874CC6A
 $panelsMarker = 'xeida.native-split-panels.v3'
 $extensionsMarker = '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */'
 $widthMarker = '/* XEIDA_DUAL_PANELS_WIDTH_V1 */'
+$autoHideMarker = '/* XEIDA_DUAL_PANELS_AUTO_HIDE_V1 */'
 $comparison = [StringComparison]::Ordinal
 
 function Get-TextHash([string]$Value) {
@@ -90,13 +91,15 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
     $hasPanels = $live.Contains($panelsMarker)
     $hasExtensionEditor = $live.Contains($extensionsMarker)
     $hasWidthUpdate = $live.Contains($widthMarker)
+    $hasAutoHide = $live.Contains($autoHideMarker)
     if ($choice -eq 'Restore') {
         if (!$hasPanels) { Write-Host 'Dual Panels is already removed.'; return }
         $rules = if ($hasExtensionEditor) { $patchRules + $extensionRules } else { $patchRules }
         if ($hasWidthUpdate) { $rules += $widthRules }
+        if ($hasAutoHide) { $rules += $autoHideRules }
         $result = Get-PatchedText $live $rules -Reverse
     } else {
-        if ($hasWidthUpdate) {
+        if ($hasAutoHide) {
             Write-Host 'This version of Dual Panels is already installed.'
             return
         }
@@ -107,7 +110,8 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
         $rules = @()
         if (!$hasPanels) { $rules += $patchRules }
         if (!$hasExtensionEditor) { $rules += $extensionRules }
-        $rules += $widthRules
+        if (!$hasWidthUpdate) { $rules += $widthRules }
+        $rules += $autoHideRules
         $result = Get-PatchedText $source $rules
     }
     $replacement = $result.Text
@@ -142,6 +146,9 @@ __EXTENSION_RULES__
 $widthRules = @(
 __WIDTH_RULES__
 )
+$autoHideRules = @(
+__AUTO_HIDE_RULES__
+)
 
 # Installer menu
 try {
@@ -164,7 +171,7 @@ try {
         Invoke-VivaldiSetup $app $Action
         return
     }
-    Write-Host 'Vivaldi Dual Panels v1.1.1'
+    Write-Host 'Vivaldi Dual Panels v1.1.2'
     Write-Host $app
     while ($true) {
         Write-Host '[I] Install or reapply, [R] restore original, [Enter] close'
