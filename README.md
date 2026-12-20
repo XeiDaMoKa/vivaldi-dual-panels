@@ -1,6 +1,6 @@
 # Vivaldi Dual Panels
 
-**Current version v1.1.0**
+**Current version v1.1.1**
 
 Use the left and right sidebars at the same time , tested on Windows 11 with Vivaldi 8.3.4191.64 , testing focused on extensions in the second sidebar , other panel settings haven’t been tested
 
@@ -19,7 +19,7 @@ Use the left and right sidebars at the same time , tested on Windows 11 with Viv
 - Use both sidebars and keep Vivaldi’s extension buttons on either side.
 - Right-click an empty spot on either sidebar to open **Customize Panels**.
 - Expand the **Extensions** row in the sidebar editor and drag the icons into order. The panel and hidden extensions popup use that same order.
-- Resize the second panel from its inner edge. The extension buttons stay fully visible in windowed mode.
+- Resize either panel from its inner edge. In Both mode, panel widths follow the available space instead of a fixed percentage of the window.
 
 Suggestions, problems or bugs? Let me know in
 [![Issues](https://img.shields.io/badge/Issues-660000?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/issues).

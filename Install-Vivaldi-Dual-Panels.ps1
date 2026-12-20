@@ -18,6 +18,7 @@ $testedOriginalHash = '16769aa2c79fcf2c11a4dee383c1cb1fcbaaec48c445ac37468f48476
 $legacyInstall = '128F0BB5D8ABE370AAB7822F672B5246DDE79E970B69213FC9F3504874CC6A60'
 $panelsMarker = 'xeida.native-split-panels.v3'
 $extensionsMarker = '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */'
+$widthMarker = '/* XEIDA_DUAL_PANELS_WIDTH_V1 */'
 $comparison = [StringComparison]::Ordinal
 
 function Get-TextHash([string]$Value) {
@@ -88,12 +89,14 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
 
     $hasPanels = $live.Contains($panelsMarker)
     $hasExtensionEditor = $live.Contains($extensionsMarker)
+    $hasWidthUpdate = $live.Contains($widthMarker)
     if ($choice -eq 'Restore') {
         if (!$hasPanels) { Write-Host 'Dual Panels is already removed.'; return }
         $rules = if ($hasExtensionEditor) { $patchRules + $extensionRules } else { $patchRules }
+        if ($hasWidthUpdate) { $rules += $widthRules }
         $result = Get-PatchedText $live $rules -Reverse
     } else {
-        if ($hasExtensionEditor) {
+        if ($hasWidthUpdate) {
             Write-Host 'This version of Dual Panels is already installed.'
             return
         }
@@ -101,7 +104,10 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
             Write-Host 'Checking the patch against this Vivaldi build...'
         }
         $source = if ($liveHash -eq $legacyInstall) { $original } else { $live }
-        $rules = if ($hasPanels) { $extensionRules } else { $patchRules + $extensionRules }
+        $rules = @()
+        if (!$hasPanels) { $rules += $patchRules }
+        if (!$hasExtensionEditor) { $rules += $extensionRules }
+        $rules += $widthRules
         $result = Get-PatchedText $source $rules
     }
     $replacement = $result.Text
@@ -1619,6 +1625,76 @@ ref:r,style:ge,children:[be,fe,xeidaEditor.status,(0,ms.jsx)("style",{children:"
 '@
     }
 )
+$widthRules = @(
+    @{
+        name = 'let the second panel resize into the available page space'
+        optional = $false
+        before = @'
+this.setState({ xeidaWidth: Math.max(175, Math.min(Math.round(width), Math.round(this.context.innerWidth * 0.6))) });
+'@
+        after = @'
+const document = this.context.document;
+  const bodyWidth = document.getElementById("xeida-secondary-panel-content").getBoundingClientRect().width;
+  const pageWidth = document.getElementById("webview-container")?.getBoundingClientRect().width ?? 0;
+  this.setState({ xeidaWidth: Math.max(175, Math.min(Math.round(width), Math.floor(bodyWidth + pageWidth))) });
+'@
+    }
+
+    @{
+        name = 'let the original panel resize into the available page space in Both mode'
+        optional = $false
+        before = @'
+limitPanelWidth=e=>(0,ix.Z)(e,zs.Ej,.618*this.context.innerWidth);
+'@
+        after = @'
+/* XEIDA_DUAL_PANELS_WIDTH_V1 */
+limitPanelWidth = width => {
+  const { document, innerWidth } = this.context;
+  if (!this.state.xeidaBoth) return (0, ix.Z)(width, zs.Ej, .618 * innerWidth);
+  const panel = document.getElementById("panels-container");
+  const page = document.getElementById("webview-container");
+  const dockedWidth = panel?.classList.contains("overlay") ? 0 : panel?.getBoundingClientRect().width ?? 0;
+  const available = page ? dockedWidth + page.getBoundingClientRect().width : innerWidth;
+  return (0, ix.Z)(width, zs.Ej, Math.max(zs.Ej, Math.floor(available)));
+};
+'@
+    }
+
+    @{
+        name = 'remove the original panel''s percentage caps in Both mode'
+        optional = $false
+        before = @'
+style:{width:`min(${Math.round(y)}px, 65vw)`,"--duration":g+"ms","--controlsWidth":l+"px",
+'@
+        after = @'
+style:{width:this.state.xeidaBoth?Math.round(y)+"px":`min(${Math.round(y)}px, 65vw)`,maxWidth:this.state.xeidaBoth?"calc(100% - 37px)":void 0,"--duration":g+"ms","--controlsWidth":l+"px",
+'@
+    }
+
+    @{
+        name = 'use the selected width as the second dock''s preferred size'
+        optional = $false
+        before = @'
+flex: 0 0 min(var(--xeida-panel-width), 60vw);
+  inline-size: min(var(--xeida-panel-width), 60vw);
+'@
+        after = @'
+flex: 0 0 auto;
+  inline-size: var(--xeida-panel-width);
+'@
+    }
+
+    @{
+        name = 'let the second panel shrink when the window needs room'
+        optional = $false
+        before = @'
+flex: 0 1 min(var(--xeida-panel-width), 60vw);\n  inline-size: auto;
+'@
+        after = @'
+flex: 0 1 auto;\n  inline-size: var(--xeida-panel-width);
+'@
+    }
+)
 
 # Installer menu
 try {
@@ -1641,7 +1717,7 @@ try {
         Invoke-VivaldiSetup $app $Action
         return
     }
-    Write-Host 'Vivaldi Dual Panels v1.1.0'
+    Write-Host 'Vivaldi Dual Panels v1.1.1'
     Write-Host $app
     while ($true) {
         Write-Host '[I] Install or reapply, [R] restore original, [Enter] close'

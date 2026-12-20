@@ -18,6 +18,7 @@ $testedOriginalHash = '__TESTED_ORIGINAL_HASH__'
 $legacyInstall = '128F0BB5D8ABE370AAB7822F672B5246DDE79E970B69213FC9F3504874CC6A60'
 $panelsMarker = 'xeida.native-split-panels.v3'
 $extensionsMarker = '/* XEIDA_DUAL_PANELS_EXTENSION_ORDER_V1 */'
+$widthMarker = '/* XEIDA_DUAL_PANELS_WIDTH_V1 */'
 $comparison = [StringComparison]::Ordinal
 
 function Get-TextHash([string]$Value) {
@@ -88,12 +89,14 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
 
     $hasPanels = $live.Contains($panelsMarker)
     $hasExtensionEditor = $live.Contains($extensionsMarker)
+    $hasWidthUpdate = $live.Contains($widthMarker)
     if ($choice -eq 'Restore') {
         if (!$hasPanels) { Write-Host 'Dual Panels is already removed.'; return }
         $rules = if ($hasExtensionEditor) { $patchRules + $extensionRules } else { $patchRules }
+        if ($hasWidthUpdate) { $rules += $widthRules }
         $result = Get-PatchedText $live $rules -Reverse
     } else {
-        if ($hasExtensionEditor) {
+        if ($hasWidthUpdate) {
             Write-Host 'This version of Dual Panels is already installed.'
             return
         }
@@ -101,7 +104,10 @@ function Invoke-VivaldiSetup([string]$app, [string]$choice) {
             Write-Host 'Checking the patch against this Vivaldi build...'
         }
         $source = if ($liveHash -eq $legacyInstall) { $original } else { $live }
-        $rules = if ($hasPanels) { $extensionRules } else { $patchRules + $extensionRules }
+        $rules = @()
+        if (!$hasPanels) { $rules += $patchRules }
+        if (!$hasExtensionEditor) { $rules += $extensionRules }
+        $rules += $widthRules
         $result = Get-PatchedText $source $rules
     }
     $replacement = $result.Text
@@ -133,6 +139,9 @@ __PATCH_RULES__
 $extensionRules = @(
 __EXTENSION_RULES__
 )
+$widthRules = @(
+__WIDTH_RULES__
+)
 
 # Installer menu
 try {
@@ -155,7 +164,7 @@ try {
         Invoke-VivaldiSetup $app $Action
         return
     }
-    Write-Host 'Vivaldi Dual Panels v1.1.0'
+    Write-Host 'Vivaldi Dual Panels v1.1.1'
     Write-Host $app
     while ($true) {
         Write-Host '[I] Install or reapply, [R] restore original, [Enter] close'

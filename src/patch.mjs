@@ -240,6 +240,52 @@ function patchExtensionEditor(source, code, css, dockLayout, rules) {
   return source;
 }
 
+function patchPanelWidths(source, rules = []) {
+  const apply = (before, after, name) => {
+    source = replaceText(source, before, after, name);
+    rules.push({ before, after, name });
+  };
+  apply(
+    'this.setState({ xeidaWidth: Math.max(175, Math.min(Math.round(width), Math.round(this.context.innerWidth * 0.6))) });',
+    `const document = this.context.document;
+  const bodyWidth = document.getElementById("xeida-secondary-panel-content").getBoundingClientRect().width;
+  const pageWidth = document.getElementById("webview-container")?.getBoundingClientRect().width ?? 0;
+  this.setState({ xeidaWidth: Math.max(175, Math.min(Math.round(width), Math.floor(bodyWidth + pageWidth))) });`,
+    "let the second panel resize into the available page space"
+  );
+  apply(
+    'limitPanelWidth=e=>(0,ix.Z)(e,zs.Ej,.618*this.context.innerWidth);',
+    `/* XEIDA_DUAL_PANELS_WIDTH_V1 */
+limitPanelWidth = width => {
+  const { document, innerWidth } = this.context;
+  if (!this.state.xeidaBoth) return (0, ix.Z)(width, zs.Ej, .618 * innerWidth);
+  const panel = document.getElementById("panels-container");
+  const page = document.getElementById("webview-container");
+  const dockedWidth = panel?.classList.contains("overlay") ? 0 : panel?.getBoundingClientRect().width ?? 0;
+  const available = page ? dockedWidth + page.getBoundingClientRect().width : innerWidth;
+  return (0, ix.Z)(width, zs.Ej, Math.max(zs.Ej, Math.floor(available)));
+};`,
+    "let the original panel resize into the available page space in Both mode"
+  );
+  apply(
+    'style:{width:`min(${Math.round(y)}px, 65vw)`,"--duration":g+"ms","--controlsWidth":l+"px",',
+    'style:{width:this.state.xeidaBoth?Math.round(y)+"px":`min(${Math.round(y)}px, 65vw)`,maxWidth:this.state.xeidaBoth?"calc(100% - 37px)":void 0,"--duration":g+"ms","--controlsWidth":l+"px",',
+    "remove the original panel's percentage caps in Both mode"
+  );
+  apply(
+    'flex: 0 0 min(var(--xeida-panel-width), 60vw);\n  inline-size: min(var(--xeida-panel-width), 60vw);',
+    'flex: 0 0 auto;\n  inline-size: var(--xeida-panel-width);',
+    "use the selected width as the second dock's preferred size"
+  );
+  apply(
+    'flex: 0 1 min(var(--xeida-panel-width), 60vw);\\n  inline-size: auto;',
+    'flex: 0 1 auto;\\n  inline-size: var(--xeida-panel-width);',
+    "let the second panel shrink when the window needs room"
+  );
+  new Script(source, { filename: "bundle.js" });
+  return source;
+}
+
 function formatInstallerRules(changes) {
   const quoted = value => "'" + value.replaceAll("'", "''") + "'";
   const block = value => {
@@ -258,11 +304,22 @@ function formatInstallerRules(changes) {
 }
 
 async function main() {
-  const [input, output, installerPath, extra] = process.argv.slice(2);
-  if (!input || !output || extra) throw new Error("Usage: node patch.mjs <original bundle.js> <new output.js> [installer.ps1]");
+  const args = process.argv.slice(2);
+  const widthOnly = args[0] === "--upgrade-width";
+  const [input, output, installerPath, extra] = widthOnly ? args.slice(1) : args;
+  if (!input || !output || extra || (widthOnly && installerPath)) {
+    throw new Error("Usage: node patch.mjs [--upgrade-width] <input bundle.js> <new output.js> [installer.ps1]");
+  }
   if (resolve(input).toLowerCase() === resolve(output).toLowerCase()
       || (basename(output) === "bundle.js" && /[\\/]AppData[\\/]/i.test(dirname(resolve(output))))) {
     throw new Error("Write a separate test bundle. Do not patch the installed browser in place.");
+  }
+  if (widthOnly) {
+    const source = await readFile(input, "utf8");
+    const patched = patchPanelWidths(source);
+    await writeFile(output, patched, { flag: "wx" });
+    process.stdout.write("Width-updated Vivaldi bundle SHA-256: " + digest(patched) + "\n");
+    return;
   }
   const [source, dock, css, extensionCode, extensionCss, dockLayout] = await Promise.all([
     readFile(input, "utf8"),
@@ -274,13 +331,16 @@ async function main() {
   ]);
   const changes = [];
   const extensionRules = [];
-  const patched = patchExtensionEditor(patchBundle(source, dock, css, changes), extensionCode, extensionCss, dockLayout, extensionRules);
+  const widthRules = [];
+  const withEditor = patchExtensionEditor(patchBundle(source, dock, css, changes), extensionCode, extensionCss, dockLayout, extensionRules);
+  const patched = patchPanelWidths(withEditor, widthRules);
   await writeFile(output, patched, { flag: "wx" });
   if (installerPath) {
     const template = await readFile(new URL("./install-template.ps1", import.meta.url), "utf8");
     const withHash = replaceText(template, "__TESTED_ORIGINAL_HASH__", expectedHash, "tested release hash");
     const withPanels = replaceText(withHash, "__PATCH_RULES__", formatInstallerRules(changes), "readable patch rules");
-    const installer = replaceText(withPanels, "__EXTENSION_RULES__", formatInstallerRules(extensionRules), "readable extension rules");
+    const withExtensions = replaceText(withPanels, "__EXTENSION_RULES__", formatInstallerRules(extensionRules), "readable extension rules");
+    const installer = replaceText(withExtensions, "__WIDTH_RULES__", formatInstallerRules(widthRules), "readable width rules");
     await writeFile(installerPath, "\uFEFF" + installer, { flag: "wx" });
   }
   process.stdout.write("Patched Vivaldi bundle SHA-256: " + digest(patched) + "\n");
