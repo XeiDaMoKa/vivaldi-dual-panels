@@ -9,7 +9,7 @@ Use the left and right sidebars at the same time , tested on Windows 11 with Viv
 
 ## 🐾 Step by Step
 
-1. Click [![Direct download](https://img.shields.io/badge/Direct%20download-660099?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/raw/refs/heads/Xei/Install-Vivaldi-Dual-Panels.ps1?download=1) , or open [![View source](https://img.shields.io/badge/View%20source-003366?style=flat)](Install-Vivaldi-Dual-Panels.ps1) and use **Download raw file**. [Previous releases](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases) are also available.
+1. Click [![Direct download](https://img.shields.io/badge/Direct%20download-660099?style=flat)](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases/latest/download/Install-Vivaldi-Dual-Panels.ps1) , or open [![View source](https://img.shields.io/badge/View%20source-003366?style=flat)](Install-Vivaldi-Dual-Panels.ps1) and use **Download raw file**. [All releases](https://github.com/XeiDaMoKa/vivaldi-dual-panels/releases) are also available.
 2. Fully quit Vivaldi , right-click the downloaded file and choose **Run with PowerShell** , if you don’t see it , click **Show more options** first
 3. If the PowerShell window closes , right-click the downloaded file and open **Properties** , tick **Unblock** at the bottom , click **Apply** and run the file again
 4. Type **I** and press **Enter** , once the script confirms the install , reopen Vivaldi and enable **Both** under **Settings → Panel → Panel Position**
